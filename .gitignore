@@ -1,0 +1,54 @@
+# --- System & Environment ---
+venv/
+__pycache__/
+*.py[cod]
+.env
+.DS_Store
+.vscode/
+
+# --- Frontend ---
+frontend/node_modules/
+frontend/dist/
+frontend/build/
+frontend/.next/
+npm-debug.log*
+
+# --- AI Models & Weights (CRITICAL: Too large for GitHub) ---
+weights/
+checkpoints/
+backend/pretrained_models/
+backend/weights/
+gfpgan/weights/
+BasicSR/weights/
+
+# Ignore specific model extensions everywhere
+*.pt
+*.pth
+*.onnx
+*.bin
+*.safetensors
+*.t7
+
+# Specific root files from your screenshot
+yolov8n.pt
+yolov8l.pt
+yolov8s.pt
+rtdetr-l.pt
+
+# --- Output & Temp Files ---
+generated_output/
+assets/temp/
+assets/input_videos/*
+assets/output_videos/*
+assets/analysis_data/*
+static/output_videos/*
+
+# --- Build Artifacts (C++ extensions for SAM/DiffuEraser) ---
+*.so
+build/
+dist/
+*.egg-info/
+
+# --- Exceptions (Keep these folder structures, just ignore contents) ---
+!assets/input_videos/.gitkeep
+!assets/output_videos/.gitkeep

@@ -1,0 +1,39 @@
+# --- Pinned Core AI Libraries ---
+torch
+torchvision
+torchaudio
+numpy<2.0
+
+# --- FastAPI Web Server ---
+fastapi[all]
+
+# --- Core Hugging Face Libraries ---
+diffusers
+transformers
+accelerate
+safetensors
+huggingface-hub
+
+# --- AI Agents & Dependencies ---
+# For Transcription
+openai-whisper
+# For Object Detection
+ultralytics
+timm
+# For Upscaling (uses basicsr)
+basicsr==1.4.2
+realesrgan
+# For Style Transfer (uses controlnet-aux)
+controlnet-aux
+
+# For Local LLM Communication
+ollama
+
+# --- Utilities ---
+opencv-python-headless
+imageio[ffmpeg]
+requests
+gunicorn
+git+https://github.com/facebookresearch/segment-anything.git
+soundfile
+git+https://github.com/IDEA-Research/GroundingDINO.git

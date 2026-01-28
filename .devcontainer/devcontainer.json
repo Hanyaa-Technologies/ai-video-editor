@@ -1,0 +1,39 @@
+{
+	"name": "Python 3.11",
+	"image": "mcr.microsoft.com/devcontainers/python:3.11-bookworm",
+
+	// --- ADD THE NODE.JS FEATURE HERE ---
+	"features": {
+		"ghcr.io/devcontainers/features/node:1": {
+			"version": "lts" // "lts" means the latest Long-Term Support version
+		}
+		
+	},
+	// ------------------------------------
+
+	"onCreateCommand": "sudo apt-get update && sudo apt-get install -y ffmpeg libsm6 libxext6 curl && curl -fsSL https://ollama.com/install.sh | sh",
+
+	"postCreateCommand": "pip3 install -r requirements.txt",
+
+	"runArgs": [
+		"--add-host=host.docker.internal:host-gateway"
+	],
+
+	"forwardPorts": [8000, 5173],
+
+	"customizations": {
+		"vscode": {
+			"settings": {
+				// --- THIS IS THE CRUCIAL FIX ---
+				// Explicitly tell the Python extension where to find the interpreter
+				"python.defaultInterpreterPath": "/usr/local/bin/python"
+				// --------------------------------
+			},
+			"extensions": [
+				"ms-python.python",
+				
+				"ms-python.vscode-pylance"
+			]
+		}
+	}
+}

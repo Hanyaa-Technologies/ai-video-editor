@@ -1,0 +1,46 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    container_name: video_editor_backend
+    # Enables NVIDIA GPU access
+    runtime: nvidia
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    
+    network_mode: "host"   # Using Host Network as requested
+    
+    volumes:
+      - ./backend:/app/backend
+      - ./generated_output:/app/generated_output
+      - ./checkpoints:/app/checkpoints
+      - ./yolov8l.pt:/app/yolov8l.pt
+      - ./yolov8n.pt:/app/yolov8n.pt
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=all
+      - PYTHONUNBUFFERED=1
+      - PYTHONPATH=/app
+
+  ui:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    container_name: video_editor_ui
+    network_mode: "host"   # Using Host Network as requested
+    
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    depends_on:
+      - api
+    environment:
+      - REACT_APP_API_URL=http://localhost:8000
+      - VITE_API_URL=http://localhost:8000
+      - VITE_BACKEND_URL=http://localhost:8000

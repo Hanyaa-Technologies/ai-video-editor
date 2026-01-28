@@ -1,0 +1,19 @@
+# Exclude EVERYTHING first
+**/*.mp4
+**/*.pth
+**/*.pt
+**/*.bin
+**/*.zip
+**/weights/
+**/checkpoints/
+**/generated_output/
+**/node_modules/
+**/venv/
+**/.venv/
+**/.git/
+**/.cache/
+
+# Explicitly ignore build artifacts
+GroundingDINO/build/
+GroundingDINO/dist/
+GroundingDINO/*.egg-info/
