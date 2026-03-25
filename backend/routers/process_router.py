@@ -8,6 +8,7 @@ import os
 import gc  # <--- Required for memory cleanup
 from pathlib import Path
 from typing import List, Dict
+import httpx
 
 from starlette.concurrency import run_in_threadpool
 from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Request, UploadFile, Path as FastAPIPath
@@ -102,38 +103,57 @@ def run_processing_task(job_id: str, initial_input_paths: List[Path], prompt: st
                 obj_desc = params.get("object_description") or "object"
                 is_inpainting = (tool != "extract_object")
                 
-                mask_video = ffmpeg_utils.generate_segmentation_mask_video(current_video, obj_desc, for_inpainting=is_inpainting)
-                active_mask = mask_video
-                cleanup_paths.append(active_mask)
+                print(f"[GATEWAY] Dispatching Segmentation task for '{obj_desc}'...")
+                mask_video_path = current_video.with_name(current_video.stem + f"_mask_{uuid.uuid4().hex[:4]}.mp4")
                 
+                try:
+                    import httpx
+                    # Timeout is long because SAM is slow
+                    with httpx.Client(timeout=900.0) as client:
+                        response = client.post(
+                            "http://segmentation-worker:8002/process",
+                            json={
+                                "input_path": str(current_video),
+                                "output_mask_path": str(mask_video_path),
+                                "prompt": obj_desc,
+                                "for_inpainting": is_inpainting
+                            }
+                        )
+                        
+                    if response.status_code == 200:
+                        active_mask = mask_video_path
+                        cleanup_paths.append(active_mask)
+                        print("[GATEWAY] Segmentation worker finished successfully.")
+                    else:
+                        print(f"[GATEWAY] Segmentation worker failed: {response.text}")
+                        continue # Skip to next command
+                except Exception as e:
+                    print(f"[GATEWAY] Connection error to Seg Worker: {e}")
+                    continue
+
                 if tool == "extract_object":
                     ffmpeg_utils.export_foreground_transparent(current_video, active_mask, out_path)
                     current_video = out_path
                 continue
 
-            # --- REMOVAL (PROPAINTER) ---
+            #REMOVAL
             elif tool in ("remove_object_in_range", "inpaint_video"):
                 if not active_mask:
                     obj = params.get("object_description") or "object"
                     active_mask = ffmpeg_utils.generate_segmentation_mask_video(current_video, obj, for_inpainting=True)
-                    cleanup_paths.append(active_mask)
                 
-                # No need to clear VRAM for OpenCV, but good practice
-                # cleanup_gpu_memory() 
-
-                print("[ROUTER] Running OpenCV Removal...")
-                try:
-                    inpainter = OpenCVInpaintAgent()
-                    result = inpainter.execute(current_video, active_mask, out_path)
-                    
-                    if result and result.exists():
-                        current_video = result
-                        active_mask = None
-                    else:
-                        raise Exception("OpenCV returned None")
-                except Exception as e:
-                    print(f"[ROUTER] Inpaint Failed: {e}")
-                    shutil.copy(current_video, out_path)
+                print("[ROUTER] Upgrading to ProPainter for High-Fidelity Removal...")
+                cleanup_gpu_memory() # Clear VRAM for the new model
+                
+                from backend.agents.propainter_agent import ProPainterAgent
+                result = ProPainterAgent().execute(current_video, active_mask, out_path)
+                
+                if result:
+                    current_video = result
+                else:
+                    # Fallback to OpenCV if ProPainter is not ready
+                    from backend.agents.inpainting_agent import OpenCVInpaintAgent
+                    current_video = OpenCVInpaintAgent().execute(current_video, active_mask, out_path)
 
             # --- GENERATIVE REPLACE ---
             elif tool == "generative_replace":
@@ -157,7 +177,29 @@ def run_processing_task(job_id: str, initial_input_paths: List[Path], prompt: st
 
             # --- OTHER TOOLS ---
             elif tool == "upscale_video":
-                ffmpeg_utils.upscale_video(current_video, out_path, int(params.get("scale_factor", 4)))
+                print(f"[GATEWAY] Dispatching upscale task to worker...")
+                try:
+                    # Use the synchronous httpx.Client instead of AsyncClient
+                    import httpx
+                    with httpx.Client(timeout=600.0) as client:
+                        response = client.post(
+                            "http://upscaler-worker:8001/process",
+                            json={
+                                "input_path": str(current_video),
+                                "output_path": str(out_path),
+                                "scale_factor": int(params.get("scale_factor", 4))
+                            }
+                        )
+                    
+                    if response.status_code == 200:
+                        current_video = out_path
+                        print("[GATEWAY] Upscale worker finished successfully.")
+                    else:
+                        print(f"[GATEWAY] Upscale worker failed: {response.text}")
+                        shutil.copy(current_video, out_path)
+                except Exception as e:
+                    print(f"[GATEWAY] Connection error to Upscale Worker: {e}")
+                    shutil.copy(current_video, out_path)
             elif tool == "apply_effect":
                 ffmpeg_utils.apply_effect(current_video, out_path, params.get("effect_name", ""))
             elif tool == "change_speed":

@@ -1,8 +1,10 @@
 import ollama
 import json
+import os
 import re
 
-client = ollama.Client(host='http://127.0.0.1:11434', timeout=90)
+OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://ollama-llm:11434")
+client = ollama.Client(host=OLLAMA_HOST, timeout=300)
 
 SYSTEM_PROMPT = """
 You are a video editing AI. Output ONLY JSON.
@@ -48,7 +50,7 @@ def parse_prompt_with_ollama(user_prompt: str, history: list = None) -> list:
     print(f"[PROMPT] {user_prompt}")
     try:
         response = client.chat(
-            model="llama3",
+            model="llama3:latest",
             messages=[{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": user_prompt}],
             format="json",
             options={"temperature": 0.0}

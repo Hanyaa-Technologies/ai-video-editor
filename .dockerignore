@@ -1,4 +1,3 @@
-# Exclude EVERYTHING first
 **/*.mp4
 **/*.pth
 **/*.pt
@@ -9,11 +8,13 @@
 **/generated_output/
 **/node_modules/
 **/venv/
+!backend/venv/bin/rife-ncnn-vulkan-20221029-ubuntu/
+ 
 **/.venv/
 **/.git/
 **/.cache/
-
-# Explicitly ignore build artifacts
+ 
 GroundingDINO/build/
 GroundingDINO/dist/
 GroundingDINO/*.egg-info/
+ 

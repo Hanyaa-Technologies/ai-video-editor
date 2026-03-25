@@ -1,47 +1,36 @@
-# syntax=docker/dockerfile:1
-FROM python:3.12-slim
-
-# Fix for timezone/interactive prompts
-ARG DEBIAN_FRONTEND=noninteractive
-
+FROM pytorch/pytorch:2.2.2-cuda12.1-cudnn8-runtime
+ 
+ENV DEBIAN_FRONTEND=noninteractive
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
-ENV GROUNDING_DINO_BUILD_WITH_CUDA=0
-
-WORKDIR /app
-
-# 1. Install System Dependencies
+ 
 RUN apt-get update && apt-get install -y \
     ffmpeg \
+    libx264-dev \
+    libgl1 \
+    libglib2.0-0 \
     libsm6 \
     libxext6 \
-    libgl1 \
+    libvulkan1 \
+    vulkan-tools \ 
     git \
-    libsndfile1 \
-    wget \
-    unzip \
+    curl \
+    cmake \
     build-essential \
-    python3-dev \
     && rm -rf /var/lib/apt/lists/*
-
-# 2. Install Build Tools
-RUN pip install --no-cache-dir --upgrade pip setuptools wheel ninja
-
-# 3. Install Python Dependencies
+ 
+# 🚀 VERY IMPORTANT: Force system bin BEFORE conda
+ENV PATH="/usr/bin:${PATH}"
+ 
+WORKDIR /app
+ 
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
-
-# 4. FIX BASICSR
-# We check if directory exists before running sed to prevent build errors
-RUN if [ -d "/usr/local/lib/python3.12/site-packages/basicsr" ]; then \
-    sed -i 's/from torchvision.transforms.functional_tensor import rgb_to_grayscale/from torchvision.transforms.functional import rgb_to_grayscale/g' /usr/local/lib/python3.12/site-packages/basicsr/data/degradations.py; \
-    fi
-
-# 5. Copy Application Code
+ 
+RUN pip install --upgrade pip setuptools wheel
+RUN pip install --no-cache-dir -r requirements.txt
+ 
 COPY . .
-
-# 6. Expose Port
-EXPOSE 5000
-
-# 7. Start Command
-CMD ["python", "-m", "gunicorn", "--chdir", "backend", "--bind", "0.0.0.0:5000", "--workers", "3", "--timeout", "120", "main:app"]
+ 
+EXPOSE 8000
+ 
+CMD ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000"]

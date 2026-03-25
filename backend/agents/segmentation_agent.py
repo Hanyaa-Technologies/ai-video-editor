@@ -52,17 +52,17 @@ def load_models():
 # --- THE "PERFECT EXTRACT" REFINEMENT LOGIC ---
 def _solidify_and_refine(image_rgb, mask_u8):
     if mask_u8 is None or np.sum(mask_u8) == 0: return mask_u8
-
+ 
     # 1. REMOVE WHITE DOTS (NOISE CLEANUP)
     # Morphological OPEN removes small floating white pixels/dust
     clean_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
     mask_cleaned = cv2.morphologyEx(mask_u8, cv2.MORPH_OPEN, clean_kernel, iterations=1)
-
+ 
     # 2. CONNECT GAPS (CLOSE)
     # Morphological CLOSE connects small gaps in the subject (e.g., reins, limbs)
-    close_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
+    close_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (25, 25))
     mask_closed = cv2.morphologyEx(mask_cleaned, cv2.MORPH_CLOSE, close_kernel)
-
+ 
     # 3. FILL INTERNAL HOLES (SOLIDIFY)
     # Finds external contours and fills them to ensure the subject is 100% solid
     contours, _ = cv2.findContours(mask_closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
@@ -70,21 +70,31 @@ def _solidify_and_refine(image_rgb, mask_u8):
     for cnt in contours:
         if cv2.contourArea(cnt) > 300: # Filter remaining tiny noise
             cv2.drawContours(solid_mask, [cnt], -1, 255, -1)
-
+ 
+    # 4. STRICT EDGE SNAPPING (SHARPNESS)
     # 4. STRICT EDGE SNAPPING (SHARPNESS)
     if hasattr(cv2, 'ximgproc'):
-        guide = cv2.cvtColor(image_rgb, cv2.COLOR_RGB2BGR)
-        mask_float = solid_mask.astype(np.float32)
-        
-        # radius=2: Very tight edges (stops background bleeding)
-        # eps=0.05: Strict filter (rejects soft dust/fog)
-        refined = cv2.ximgproc.guidedFilter(guide=guide, src=mask_float, radius=2, eps=0.05)
-        
-        # Hard Threshold: Forces pixels to be either 0 or 255 (No semi-transparent blur)
-        _, final_mask = cv2.threshold(refined.astype(np.uint8), 127, 255, cv2.THRESH_BINARY)
-        return final_mask
+        try:
+            guide = cv2.cvtColor(image_rgb, cv2.COLOR_RGB2BGR)
+            mask_float = solid_mask.astype(np.float32)
+            
+            # This is the 'Sharpener'
+            refined = cv2.ximgproc.guidedFilter(guide=guide, src=mask_float, radius=4, eps=0.01)
+            
+            # --- THE ROOT FIX: This prevents the Sand Halo ---
+            refined = np.nan_to_num(refined)
+            refined = np.clip(refined, 0, 255).astype(np.uint8)
+            
+            # We use a HIGH threshold (170) to cut off the faint sand border
+            _, final_mask = cv2.threshold(refined, 170, 255, cv2.THRESH_BINARY)
+            
+            return final_mask # <--- Returns the Sharp version
+        except Exception as e:
+            print(f"[Warning] Sharpener failed, using blob: {e}")
+            return solid_mask # <--- Fallback if math fails
     
-    return solid_mask
+    print("[Warning] 'opencv-contrib-python' missing! Using fuzzy blob.")
+    return solid_mask # <--- Fallback if library missing
 
 def _get_boxes(image_pil, text, threshold=0.25):
     inputs = dino_processor(images=image_pil, text=text + ".", return_tensors="pt").to(DEVICE)

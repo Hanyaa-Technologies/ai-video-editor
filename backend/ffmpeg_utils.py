@@ -229,7 +229,7 @@ def generative_replace(input_path: Path, mask_path: Path, prompt: str, output_pa
 def generate_segmentation_mask_video(input_path: Path, object_description: str, for_inpainting: bool = True, negative_description: str = None) -> Path:
     """
     Generates a STABILIZED, CLUSTERED binary mask.
-    - Extraction: Uses 'Magnetic Clustering' to keep all parts of the subject (even detached legs/arms) 
+    - Extraction: Uses 'Magnetic Clustering' to keep all parts of the subject (even detached legs/arms)
       while rejecting background noise. Uses 'Temporal Smoothing' to stop flickering.
     - Inpainting: Dilates edges to ensure clean removal.
     """
@@ -257,16 +257,16 @@ def generate_segmentation_mask_video(input_path: Path, object_description: str, 
         else:
             img_h, img_w = 1080, 1920
             center_x, center_y = 960, 540
-
+ 
         prev_mask = None
-
+ 
         for fpath in frame_files:
             # 2. Get Raw Mask
             m_path = segmentation_agent.execute(fpath, prompt)
             mask = cv2.imread(str(m_path), cv2.IMREAD_GRAYSCALE)
             
             if mask is None: mask = np.zeros((img_h, img_w), dtype=np.uint8)
-
+ 
             # 3. Processing Logic
             if for_inpainting:
                 # INPAINTING: Expand to grab background
@@ -274,77 +274,65 @@ def generate_segmentation_mask_video(input_path: Path, object_description: str, 
                 mask = cv2.dilate(mask, kernel, iterations=2)
                 mask = cv2.GaussianBlur(mask, (5, 5), 0)
             else:
-                # --- MAGNETIC CLUSTER EXTRACTION ---
+                # --- MAGNETIC CLUSTER EXTRACTION (FIXED) ---
                 
-                # A. Initial Clean
-                _, mask = cv2.threshold(mask, 127, 255, cv2.THRESH_BINARY)
-
-                # B. DISTANCE FILTERING (The "Sand Blob" Killer)
-                # Instead of keeping just the LARGEST contour, we keep contours CLOSE to the subject.
+                # 1. STRICT INITIAL CLEAN (Fixes the Sand Halo)
+                # Using 155 instead of 127 cuts off the faint background sand
+                _, mask = cv2.threshold(mask, 155, 255, cv2.THRESH_BINARY)
+ 
+                # 2. BRIDGE THE GAP (Fixes the Holes)
+                # We bridge the gaps BEFORE filtering. This joins the man and horse
+                # into one solid object so the middle doesn't get deleted.
+                bridge_k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (25, 25))
+                mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, bridge_k)
+ 
+                # 3. DISTANCE FILTERING (Removes far-away sand noise)
                 contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
                 clean_mask = np.zeros_like(mask)
                 valid_contours = []
-
+ 
                 if contours:
                     for cnt in contours:
-                        # Filter tiny noise (< 100 pixels)
-                        if cv2.contourArea(cnt) < 100: continue
-                        
-                        # Get centroid of this blob
+                        if cv2.contourArea(cnt) < 200: continue
                         M = cv2.moments(cnt)
                         if M['m00'] != 0:
-                            cX = int(M['m10'] / M['m00'])
-                            cY = int(M['m01'] / M['m00'])
-                            
-                            # Calculate distance from the tracked center
+                            cX, cY = int(M['m10'] / M['m00']), int(M['m01'] / M['m00'])
                             dist = np.sqrt((cX - center_x)**2 + (cY - center_y)**2)
-                            
-                            # Keep everything within 400px of the main action.
-                            # This keeps detached arms/legs but rejects far-away sand.
-                            if dist < 400: 
+                            # Keep objects within 600px (increased for larger horses)
+                            if dist < 600:
                                 cv2.drawContours(clean_mask, [cnt], -1, 255, -1)
                                 valid_contours.append(cnt)
-                
                 mask = clean_mask
-
-                # C. UPDATE TRACKING CENTER
-                # Move the "Magnetic Center" to follow the object for the next frame
+ 
+                # 4. UPDATE TRACKING CENTER
                 if valid_contours:
-                    all_points = np.vstack(valid_contours)
-                    M = cv2.moments(all_points)
+                    all_pts = np.vstack(valid_contours)
+                    M = cv2.moments(all_pts)
                     if M['m00'] != 0:
-                        center_x = int(M['m10'] / M['m00'])
-                        center_y = int(M['m01'] / M['m00'])
-
-                # D. BRIDGE GAPS (Reconnect separate parts)
-                # 15x15 kernel to glue the arm back to the hand visually
-                close_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))
-                mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, close_kernel, iterations=2)
-
-                # E. TEMPORAL SMOOTHING (Stop Flickering)
-                # 60% Current + 40% Previous
+                        center_x, center_y = int(M['m10']/M['m00']), int(M['m01']/M['m00'])
+ 
+                # 5. TEMPORAL SMOOTHING (Prevents flickering)
                 if prev_mask is not None:
-                    # If lost tracking completely, use previous mask
                     if cv2.countNonZero(mask) < 100:
                         mask = prev_mask
                     else:
-                        mask = cv2.addWeighted(mask, 0.6, prev_mask, 0.4, 0)
-                        _, mask = cv2.threshold(mask, 100, 255, cv2.THRESH_BINARY)
+                        mask = cv2.addWeighted(mask, 0.7, prev_mask, 0.3, 0)
+                        _, mask = cv2.threshold(mask, 128, 255, cv2.THRESH_BINARY)
                 
                 prev_mask = mask.copy()
-
-                # F. Final Polish
+ 
+                # 6. FINAL POLISH
                 mask = cv2.GaussianBlur(mask, (3, 3), 0)
-                _, mask = cv2.threshold(mask, 127, 255, cv2.THRESH_BINARY)
-
+                _, mask = cv2.threshold(mask, 155, 255, cv2.THRESH_BINARY)
+ 
             cv2.imwrite(str(m_dir / fpath.name), mask)
-
+ 
         # 4. Compile Mask Video
         fps = cv2.VideoCapture(str(input_path)).get(cv2.CAP_PROP_FPS) or 25.0
         run_ffmpeg_command([
-            "ffmpeg", "-y", "-framerate", str(fps), 
-            "-i", str(m_dir / "f_%06d.png"), 
-            "-c:v", "libx264", "-pix_fmt", "gray", 
+            "ffmpeg", "-y", "-framerate", str(fps),
+            "-i", str(m_dir / "f_%06d.png"),
+            "-c:v", "libx264", "-pix_fmt", "gray",
             str(output_mask)
         ])
         return output_mask

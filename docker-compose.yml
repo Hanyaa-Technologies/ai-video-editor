@@ -1,11 +1,18 @@
+version: "3.9"
+
 services:
-  api:
+  video-editor-backend:
     build:
       context: .
-      dockerfile: Dockerfile.backend
-    container_name: video_editor_backend
-    # Enables NVIDIA GPU access
-    runtime: nvidia
+      dockerfile: Dockerfile
+    container_name: ai_video_editor_backend
+    ports:
+      - "8000:8000"
+    environment:
+      - OLLAMA_HOST=http://ollama-llm:11434
+    volumes:
+      - ./backend/weights:/app/backend/weights
+      - ./assets:/app/assets
     deploy:
       resources:
         reservations:
@@ -13,34 +20,69 @@ services:
             - driver: nvidia
               count: all
               capabilities: [gpu]
-    
-    network_mode: "host"   # Using Host Network as requested
-    
-    volumes:
-      - ./backend:/app/backend
-      - ./generated_output:/app/generated_output
-      - ./checkpoints:/app/checkpoints
-      - ./yolov8l.pt:/app/yolov8l.pt
-      - ./yolov8n.pt:/app/yolov8n.pt
-    environment:
-      - NVIDIA_VISIBLE_DEVICES=all
-      - NVIDIA_DRIVER_CAPABILITIES=all
-      - PYTHONUNBUFFERED=1
-      - PYTHONPATH=/app
 
-  ui:
+  ollama-llm:
+    image: ollama/ollama:0.9.0
+    container_name: ai-video-editor-ollama-llm-1
+    volumes:
+      - ollama_data:/root/.ollama
+    # entrypoint: ["/bin/bash", "-c"]
+    # command: "ollama serve & sleep 10 && ollama pull llama3 && wait"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  frontend:
     build:
-      context: .
-      dockerfile: Dockerfile.frontend
-    container_name: video_editor_ui
-    network_mode: "host"   # Using Host Network as requested
-    
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: ai_video_editor_frontend
+    ports:
+      - "5173:5173"
     volumes:
       - ./frontend:/app
       - /app/node_modules
     depends_on:
-      - api
+      - video-editor-backend
+
+  upscaler-worker:
+    build: ./backend/services/upscaler
+    container_name: ai_worker_upscaler
+    volumes:
+      - ./assets:/app/assets
+      - ./backend/weights:/app/weights
     environment:
-      - REACT_APP_API_URL=http://localhost:8000
-      - VITE_API_URL=http://localhost:8000
-      - VITE_BACKEND_URL=http://localhost:8000
+      - CUDA_VISIBLE_DEVICES=0
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  segmentation-worker:
+    build: ./backend/services/segmentation
+    container_name: ai_worker_segmentation
+    volumes:
+      - ./assets:/app/assets
+      - ./backend/weights:/app/weights
+      - hf_cache:/root/.cache/huggingface
+    environment:
+      - CUDA_VISIBLE_DEVICES=0
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+# --- VOLUMES DECLARATION ---
+volumes:
+  ollama_data:
+  hf_cache:  # Must be declared here to be used by the segmentation worker
