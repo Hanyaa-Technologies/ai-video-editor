@@ -52,3 +52,10 @@ dist/
 # --- Exceptions (Keep these folder structures, just ignore contents) ---
 !assets/input_videos/.gitkeep
 !assets/output_videos/.gitkeep
+
+# --- Face Swap Microservice ---
+backend/services/faceswap_service/workspace/
+backend/services/faceswap_service/__pycache__/
+backend/services/faceswap_service/*.mp4
+backend/services/faceswap_service/*.jpg
+backend/services/faceswap_service/*.png

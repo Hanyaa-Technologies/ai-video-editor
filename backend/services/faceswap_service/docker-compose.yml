@@ -1,0 +1,29 @@
+version: "3.8"
+
+services:
+  faceswap_worker:
+    build: .
+    container_name: ai_faceswap_worker
+    restart: unless-stopped
+
+    working_dir: /app
+
+    ports:
+      - "8005:8005"
+
+    volumes:
+      - ./workspace:/app/workspace
+      - ./weights:/app/weights
+      - ../../../pretrained_models:/app/pretrained_models
+
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
